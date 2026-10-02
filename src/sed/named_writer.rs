@@ -98,9 +98,6 @@ impl NamedWriter {
         separator: u8,
         terminated: bool,
     ) -> UResult<()> {
-        if line.is_empty() && !terminated {
-            return Ok(());
-        }
         let pending = std::mem::replace(&mut self.pending_separator, !terminated);
         let writer = self.writer();
         (|| -> io::Result<()> {
