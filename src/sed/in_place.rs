@@ -17,7 +17,7 @@ use std::os::unix::fs::MetadataExt;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-use tempfile::NamedTempFile;
+use tempfile::{NamedTempFile, TempPath};
 use uucore::display::Quotable;
 use uucore::error::{FromIo, UIoError, UResult, USimpleError};
 
@@ -30,7 +30,7 @@ pub struct InPlace {
     pub in_place: bool,
     pub in_place_suffix: Option<String>,
     pub follow_symlinks: bool,
-    pub temp_file: Option<NamedTempFile>,
+    pub temp_path: Option<TempPath>,
     pub original_path: Option<PathBuf>,
     pub separator: u8,
 }
@@ -46,7 +46,7 @@ impl InPlace {
             in_place: context.in_place,
             in_place_suffix: context.in_place_suffix,
             follow_symlinks: context.follow_symlinks,
-            temp_file: None,
+            temp_path: None,
             original_path: None,
         }
     }
@@ -107,11 +107,11 @@ impl InPlace {
         }
 
         // Write through the descriptor opened at creation: reopening the
-        // path would fail once the original's mode lacks write permission.
-        let output = OutputBuffer::new(Box::new(temp_file.as_file().try_clone()?))
-            .with_separator(self.separator);
-        self.output = output;
-        self.temp_file = Some(temp_file);
+        // path would fail once the original's mode lacks write permission,
+        // and WASI cannot duplicate a descriptor.
+        let (file, temp_path) = temp_file.into_parts();
+        self.output = OutputBuffer::new(Box::new(file)).with_separator(self.separator);
+        self.temp_path = Some(temp_path);
         self.original_path = Some(file_name.to_path_buf());
 
         Ok(&mut self.output)
@@ -126,7 +126,7 @@ impl InPlace {
         }
 
         let orig = self.original_path.take().expect("original_path unset");
-        let temp = self.temp_file.take().expect("temp_file unset");
+        let temp = self.temp_path.take().expect("temp_path unset");
 
         // Backup original if suffix is provided
         if let Some(ref suffix) = self.in_place_suffix {
@@ -168,7 +168,7 @@ impl InPlace {
                     e.error.kind(),
                     format!(
                         "error persisting temporary file {} to {}",
-                        e.file.path().quote(),
+                        e.path.quote(),
                         orig.quote()
                     ),
                 ));
